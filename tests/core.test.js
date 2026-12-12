@@ -47,6 +47,12 @@ assert.strictEqual(t.deadline, 62000);
 assert.strictEqual(t.tick(62000), 'timeout');
 assert.strictEqual(t.tick(66000), 'newround');
 
+const gf = new Core.Game(WORDS, new Core.Leaderboard({}));
+gf.startRound(0, 'BUKU');
+for (let i = 0; i < 3; i++) assert.ok(gf.reveal());
+assert.strictEqual(gf.reveal(), null); // huruf terakhir tidak dibuka
+assert.strictEqual(gf.green.filter(Boolean).length, 3);
+
 const counts = {};
 WORDS.forEach(w => { assert.ok(/^[A-Z]{4,8}$/.test(w)); counts[w.length] = (counts[w.length] || 0) + 1; });
 assert.ok([4, 5, 6, 7, 8].every(n => counts[n] > 20), JSON.stringify(counts));

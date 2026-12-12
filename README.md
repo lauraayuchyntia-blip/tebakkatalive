@@ -21,6 +21,26 @@ Upload lewat browser HP kadang melewatkan folder `.github`. Kalau tab Actions ko
 - Pengaturan tersembunyi: tahan nama Host 1 detik (suara, rasio 9:16, lewati kata, reset leaderboard).
 - Mode tes: tombol di layar awal. Skor mode tes tidak disimpan.
 
+## TikTok Live
+- Pilih tab **TikTok Live**, isi username tanpa @, saat siaran sudah berjalan.
+- Halaman live TikTok dibuka di WebView tersembunyi (tanpa server eksternal). Kalau status jadi
+  **Buka halaman TikTok ▸**, ketuk status itu: selesaikan captcha atau login (pakai username/nomor HP,
+  login Google tidak bisa di WebView), lalu **Kembali ke game**.
+- Gift: buka 1 huruf hijau (huruf terakhir tidak pernah dibuka, diganti +20 poin). Bisa diubah
+  di pengaturan jadi selalu +20 poin. Gift beruntun dihitung sekali.
+- Kalau data protokol tidak terbaca, komentar dibaca dari tampilan halaman (gift/like tidak ikut).
+- TikTok sering mengubah halamannya. File yang relevan: `tiktok_hook.js`, `TikTokProto.kt`.
+
+## Arcade (TikTok)
+Buka dari tombol **Game lain** di layar awal. Pengaturan: tahan judul game 1 detik.
+- **Balap Lagu**: `!req judul - artis`. Mulai 30 detik setelah ada 2 lagu (5 detik kalau penuh). Yang tidak
+  kebagian slot ketik lagi di babak berikutnya. Jeda per orang bisa diatur 5 menit sampai 3 jam.
+  Musik = cuplikan 30 detik dari iTunes, mengikuti bola terdepan. Lagu yang tidak ada di iTunes tidak bisa.
+- **Balap Bola**: `!play`, langsung masuk (maks 300 bola). Juara 1/2/3 dapat 10/6/3 poin.
+- **Tarik Tambang**: ketik `a` atau `b`. Komentar, like, dan gift menarik tali.
+- Teks kecil di bawah judul menampilkan komentar terakhir yang diterima, buat cek apakah chat masuk.
+- Lagu berhak cipta bisa membuat TikTok membisukan atau menegur live kamu.
+
 ## Ubah sendiri
 - Daftar kata: `app/src/main/assets/words.js`
 - Cooldown, bonus, durasi timer: bagian atas `app/src/main/assets/core.js`

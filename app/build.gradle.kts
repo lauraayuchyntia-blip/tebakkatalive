@@ -11,8 +11,8 @@ android {
         applicationId = "com.tebakkata.live"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "1.2"
     }
 
     // Keystore disimpan di repo supaya tanda tangan APK selalu sama.
@@ -41,4 +41,7 @@ android {
     }
 }
 
-// Sengaja tanpa dependency eksternal: APK kecil, build cepat.
+dependencies {
+    // Satu-satunya dependency: menyuntikkan hook ke halaman TikTok sebelum script-nya jalan.
+    implementation("androidx.webkit:webkit:1.11.0")
+}

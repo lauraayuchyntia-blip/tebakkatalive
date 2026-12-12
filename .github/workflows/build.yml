@@ -28,7 +28,7 @@ jobs:
           gradle-version: "8.7"
 
       - name: Tes logika game
-        run: node tests/core.test.js
+        run: node tests/core.test.js && node tests/arcade.test.js
 
       - name: Build APK
         run: gradle :app:assembleDebug --stacktrace

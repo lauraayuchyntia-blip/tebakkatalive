@@ -18,6 +18,9 @@
   }
 
   var settings = load('settings', { sound: true, lockRatio: true, showSim: true, url: '' });
+  settings.platform = settings.platform || 'yt';
+  settings.tiktok = settings.tiktok || '';
+  settings.gift = settings.gift || 'letter';
   var board = new Core.Leaderboard(load('leaderboard', {}), function (d) { save('leaderboard', d); });
   var recent = load('recent', []);
 
@@ -63,7 +66,8 @@
     guess: function () { beep(520, 0, 0.07); beep(700, 0.07, 0.08); },
     win: function () { [523, 659, 784, 1047, 784, 1047, 1319].forEach(function (f, i) { beep(f, i * 0.11, 0.22, 'square', 0.1); }); },
     lose: function () { [392, 330, 262].forEach(function (f, i) { beep(f, i * 0.2, 0.3, 'sawtooth'); }); },
-    tick: function () { beep(880, 0, 0.05, 'sine', 0.12); }
+    tick: function () { beep(880, 0, 0.05, 'sine', 0.12); },
+    gift: function () { [988, 1319, 1760].forEach(function (f, i) { beep(f, i * 0.07, 0.15, 'triangle', 0.12); }); }
   };
 
   /* ---------- render ---------- */
@@ -168,6 +172,7 @@
         if (rank[s] && (!best[c] || rank[s] > rank[best[c]])) best[c] = s;
       }
     });
+    game.green.forEach(function (c) { if (c) best[c] = 'g'; });
     'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach(function (c) {
       keys[c].disabled = game.dead.has(c);
       keys[c].className = 'key' + (best[c] ? ' ' + best[c] : '');
@@ -351,10 +356,39 @@
   }
 
   var connecting = false;
+  var lastLike = 0;
+  function isOwner(m) {
+    return m.id === host.id ||
+      !!(m.uniqueId && host.uniqueId && m.uniqueId.toLowerCase() === host.uniqueId.toLowerCase());
+  }
+
+  function gift(g) {
+    if (isOwner(g)) return;
+    var sender = { id: g.id, name: g.name, avatar: g.avatar, isHost: false };
+    var hint = settings.gift === 'letter' ? game.reveal() : null;
+    var label = '🎁 ' + g.name + ' (' + (g.gift || 'Gift') + ') ';
+    if (hint) {
+      toast(label + 'membuka huruf ' + hint.letter);
+    } else {
+      currentBoard().add(sender, 20);
+      toast(label + '+20 poin');
+    }
+    sfx.gift();
+    renderAll(false);
+  }
   window.Bridge = {
     onHost: function (h) {
-      host = { id: h.id || 'host', name: h.name, avatar: h.avatar, isHost: true };
+      host = { id: h.id || 'host', uniqueId: h.uniqueId || '', name: h.name, avatar: h.avatar, isHost: true };
       renderHost();
+    },
+    onGift: function (g) {
+      if (sim || !running) return;
+      gift(g);
+    },
+    onLike: function (l) {
+      if (sim || !running || Date.now() - lastLike < 8000) return;
+      lastLike = Date.now();
+      toast('❤️ ' + l.name + ' menyukai live');
     },
     onStatus: function (s) {
       if (sim) return;
@@ -370,24 +404,53 @@
     onChat: function (messages) {
       if (sim || !running) return;
       messages.forEach(function (m) {
-        var isHost = m.id === host.id; // host yang ikut chat juga tidak dapat poin
+        var isHost = isOwner(m); // host yang ikut chat juga tidak dapat poin
         submit(isHost ? host : { id: m.id, name: m.name, avatar: m.avatar, isHost: false }, m.text);
       });
     }
   };
 
+  function showPlatform() {
+    var tt = settings.platform === 'tt';
+    $('tabYt').className = tt ? '' : 'on';
+    $('tabTt').className = tt ? 'on' : '';
+    $('prompt').textContent = tt ? 'Masukkan username TikTok (tanpa @)' : 'Tempel link YouTube Live kamu';
+    $('url').placeholder = tt ? 'username' : 'https://youtube.com/live/...';
+    $('url').value = tt ? settings.tiktok : settings.url;
+    $('startStatus').textContent = '';
+  }
+  function choose(platform) {
+    settings.platform = platform;
+    save('settings', settings);
+    showPlatform();
+  }
+  $('tabYt').onclick = function () { choose('yt'); };
+  $('tabTt').onclick = function () { choose('tt'); };
+
   $('connect').onclick = function () {
     var url = $('url').value.trim();
-    if (!url) { $('startStatus').textContent = 'Isi link dulu.'; return; }
+    var tt = settings.platform === 'tt';
+    if (tt) url = url.replace(/^@/, '');
+    if (!url) { $('startStatus').textContent = tt ? 'Isi username dulu.' : 'Isi link dulu.'; return; }
+    if (tt && !/^[A-Za-z0-9._]{2,32}$/.test(url)) { $('startStatus').textContent = 'Username saja, bukan link.'; return; }
     if (!native) { $('startStatus').textContent = 'Koneksi live hanya jalan di APK. Pakai Mode Tes di browser.'; return; }
-    settings.url = url;
+    settings[tt ? 'tiktok' : 'url'] = url;
     save('settings', settings);
+    document.activeElement.blur();
+    if (tt) {
+      // Game langsung dibuka; status koneksi tampil di pojok kanan atas.
+      connecting = false;
+      host = { id: 'host', uniqueId: url, name: url, avatar: '', isHost: true };
+      startGame(false);
+      setStatus('connecting', 'Menghubungkan…');
+      native.connectTikTok(url);
+      return;
+    }
     sim = false;
     connecting = true;
     host = { id: 'host', name: 'Host', avatar: '', isHost: true };
     $('connect').disabled = true;
     $('startStatus').textContent = 'Menghubungkan…';
-    document.activeElement.blur();
     native.connect(url);
   };
   $('paste').onclick = function () {
@@ -467,6 +530,8 @@
     $('sSound').textContent = 'Suara: ' + (settings.sound ? 'ON' : 'OFF');
     $('sRatio').textContent = 'Kunci rasio 9:16: ' + (settings.lockRatio ? 'ON' : 'OFF');
     $('sSim').textContent = 'Tombol tes 🧪: ' + (settings.showSim ? 'Tampil' : 'Sembunyi');
+    $('sGift').textContent = 'Gift TikTok: ' + (settings.gift === 'letter' ? 'buka 1 huruf' : '+20 poin');
+    $('sPage').hidden = !(native && !sim && settings.platform === 'tt');
     $('sReset').textContent = resetArmed ? 'Ketuk lagi untuk HAPUS SEMUA' : 'Reset Leaderboard';
   }
   function openSettings() { resetArmed = false; labels(); $('settings').hidden = false; }
@@ -480,6 +545,21 @@
   $('sSound').onclick = function () { toggle('sound'); };
   $('sRatio').onclick = function () { toggle('lockRatio'); };
   $('sSim').onclick = function () { toggle('showSim'); };
+  $('sGift').onclick = function () {
+    settings.gift = settings.gift === 'letter' ? 'points' : 'letter';
+    save('settings', settings);
+    labels();
+  };
+  function openTikTok() {
+    if (native && !sim && settings.platform === 'tt') { $('settings').hidden = true; native.showTikTok(); }
+  }
+  $('sPage').onclick = openTikTok;
+  $('status').onclick = openTikTok;
+  $('botGift').onclick = function () {
+    $('simPanel').hidden = true;
+    var p = bot(botSeq++ % crowd);
+    gift({ id: p.id, name: p.name, avatar: '', gift: 'Mawar' });
+  };
   $('sSkip').onclick = function () {
     $('settings').hidden = true;
     if (game.phase === 'playing') game.deadline = Date.now();
@@ -497,6 +577,6 @@
   $('sClose').onclick = function () { $('settings').hidden = true; };
 
   buildKeyboard();
-  $('url').value = settings.url || '';
+  showPlatform();
   resize();
 })();
