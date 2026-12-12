@@ -145,7 +145,6 @@
     this.secret = (secret || this.pickSecret()).toUpperCase();
     this.len = this.secret.length;
     this.rows = [];
-    this.guessed = new Set();
     this.dead = new Set();
     this.known = Object.create(null);
     this.green = new Array(this.len).fill('');
@@ -155,7 +154,6 @@
     this.duration = durationFor(this.activeCount(now));
     this.deadline = now + this.duration * 1000;
 
-    // Bersihkan cooldown yang sudah kedaluwarsa agar memori tidak menumpuk
     var cdLimit = this.cfg.cooldownMs;
     this.cooldown.forEach(function (at, id) {
       if (now - at >= cdLimit) this.cooldown.delete(id);
@@ -169,7 +167,6 @@
 
     var guess = parseGuess(text, this.len);
     if (!guess) return { ok: false, reason: 'format' };
-    if (this.guessed.has(guess)) return { ok: false, reason: 'duplicate' };
 
     for (var k = 0; k < guess.length; k++) {
       if (this.dead.has(guess[k])) return { ok: false, reason: 'dead' };
@@ -184,7 +181,6 @@
       this.active.set(player.id, now);
     }
 
-    this.guessed.add(guess);
     var res = evaluate(guess, this.secret);
     var points = newFinds(this.known, guess, res);
     var won = guess === this.secret;
