@@ -30,7 +30,10 @@ class YouTubeChatClient(
         val context: JSONObject,
         val fallbacks: MutableList<String>,
         val referer: String
-    )
+    ) {
+        var apiFailures = 0
+        var usePage = false // true = baca chat dari halaman live_chat, bukan dari API
+    }
 
     @Volatile
     private var running = false
@@ -71,9 +74,21 @@ class YouTubeChatClient(
                     firstPoll(session)
                     everConnected = true
                     status("connected", "LIVE")
+                } else if (current.usePage) {
+                    pollPage(current)
+                    if (failures > 0) status("connected", "LIVE (cadangan)")
                 } else {
-                    poll(current, deliver = true)
-                    if (failures > 0) status("connected", "LIVE")
+                    try {
+                        poll(current, deliver = true)
+                        current.apiFailures = 0
+                        if (failures > 0) status("connected", "LIVE")
+                    } catch (e: Exception) {
+                        if (!running) return
+                        if (++current.apiFailures < 2) throw e
+                        pollPage(current) // kalau ini juga gagal, errornya ditampilkan
+                        current.usePage = true
+                        status("connected", "LIVE (cadangan)")
+                    }
                 }
                 failures = 0
             } catch (e: FatalException) {
@@ -86,7 +101,7 @@ class YouTubeChatClient(
                     status("fatal", "Gagal terhubung: ${e.message}")
                     return
                 }
-                status("retry", "Menyambung ulang…")
+                status("retry", "Gagal: ${e.message}".take(42))
                 if (failures >= 3) session = null // token basi: ambil ulang dari halaman
             }
             val wait = if (failures > 0) minOf(2500L * failures, 15000L)
@@ -139,6 +154,8 @@ class YouTubeChatClient(
         if (candidates.isEmpty()) {
             throw FatalException("Live chat tidak ditemukan. Pastikan live sedang berjalan, chat aktif, dan tidak private.")
         }
+
+        chat?.let { fresh(pageBatch(it)) }
 
         val html = if (chatHtml.contains("INNERTUBE_CLIENT_VERSION")) chatHtml else watchHtml
         return Session(
@@ -212,14 +229,35 @@ class YouTubeChatClient(
         if (visitor.isNotEmpty()) headers["X-Goog-Visitor-Id"] = visitor
         val batch = YouTubeParser.batch(JSONObject(request(url, body.toString(), headers)))
         session.continuation = batch.continuation ?: throw IOException("Token live chat habis")
+        val messages = fresh(batch)
+        if (deliver && running && messages.length() > 0) listener.onMessages(messages)
+    }
 
-        val fresh = JSONArray()
+    /** Cadangan: muat ulang halaman live chat dan ambil pesan terbaru yang tertanam di dalamnya. */
+    private fun pollPage(session: Session) {
+        val data = YouTubeParser.embeddedJson(request(session.referer), "ytInitialData")
+        if (data == null || YouTubeParser.findFirst(data, "liveChatRenderer") == null) {
+            throw IOException("Halaman live chat kosong")
+        }
+        val messages = fresh(pageBatch(data))
+        if (running && messages.length() > 0) listener.onMessages(messages)
+    }
+
+    private fun pageBatch(data: JSONObject): YouTubeParser.Batch {
+        val renderer = YouTubeParser.findFirst(data, "liveChatRenderer") ?: JSONObject()
+        return YouTubeParser.batch(
+            JSONObject().put("continuationContents", JSONObject().put("liveChatContinuation", renderer))
+        )
+    }
+
+    /** Buang pesan yang sudah pernah diproses. */
+    private fun fresh(batch: YouTubeParser.Batch): JSONArray {
+        val out = JSONArray()
         for (i in 0 until batch.messages.length()) {
             val message = batch.messages.getJSONObject(i)
-            val id = message.optString("msgId")
-            if (seen.put(id, true) == null) fresh.put(message)
+            if (seen.put(message.optString("msgId"), true) == null) out.put(message)
         }
-        if (deliver && running && fresh.length() > 0) listener.onMessages(fresh)
+        return out
     }
 
     private fun request(url: String, post: String? = null, headers: Map<String, String> = emptyMap()): String {
