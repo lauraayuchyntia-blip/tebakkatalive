@@ -1,0 +1,170 @@
+package com.tebakkata.live
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Membaca live chat tanpa API key milik pengguna: ambil continuation token dari
+ * halaman YouTube, lalu polling endpoint InnerTube tiap 2,5 detik.
+ */
+class YouTubeChatClient(private val link: String, private val listener: Listener) {
+
+    interface Listener {
+        fun onHost(host: JSONObject)
+        fun onMessages(messages: JSONArray)
+        fun onStatus(state: String, text: String)
+    }
+
+    private class Session(var continuation: String, val apiKey: String?, val context: JSONObject)
+
+    @Volatile
+    private var running = false
+    private var thread: Thread? = null
+
+    private val seen = object : LinkedHashMap<String, Boolean>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > 2000
+    }
+
+    fun start() {
+        running = true
+        thread = Thread({ loop() }, "yt-chat").also { it.start() }
+    }
+
+    fun stop() {
+        running = false
+        thread?.interrupt()
+    }
+
+    private fun loop() {
+        val videoId = YouTubeParser.videoId(link)
+        if (videoId == null) {
+            status("fatal", "Link YouTube tidak dikenali.")
+            return
+        }
+        var session: Session? = null
+        var everConnected = false
+        var failures = 0
+
+        while (running) {
+            val started = System.currentTimeMillis()
+            try {
+                val current = session
+                if (current == null) {
+                    status("connecting", "Menghubungkan…")
+                    session = open(videoId)
+                    // Batch pertama berisi riwayat chat; dibuang agar tidak dihitung tebakan.
+                    poll(session, deliver = false)
+                    everConnected = true
+                    status("connected", "LIVE")
+                } else {
+                    poll(current, deliver = true)
+                    if (failures > 0) status("connected", "LIVE")
+                }
+                failures = 0
+            } catch (e: FatalException) {
+                status("fatal", e.message ?: "Gagal terhubung.")
+                return
+            } catch (e: Exception) {
+                if (!running) return
+                failures++
+                if (!everConnected && failures >= 3) {
+                    status("fatal", "Gagal terhubung: ${e.message}")
+                    return
+                }
+                status("retry", "Menyambung ulang…")
+                if (failures >= 3) session = null // token basi: ambil ulang dari halaman
+            }
+            val wait = if (failures > 0) minOf(2500L * failures, 15000L)
+            else 2500L - (System.currentTimeMillis() - started)
+            try {
+                Thread.sleep(maxOf(wait, 200L))
+            } catch (e: InterruptedException) {
+                return
+            }
+        }
+    }
+
+    private class FatalException(message: String) : Exception(message)
+
+    private fun open(videoId: String): Session {
+        var html = request("https://www.youtube.com/watch?v=$videoId&hl=id&gl=ID")
+        var data = YouTubeParser.embeddedJson(html, "ytInitialData")
+        val player = YouTubeParser.embeddedJson(html, "ytInitialPlayerResponse")
+        listener.onHost(YouTubeParser.host(data, player))
+
+        var token = data?.let { YouTubeParser.initialContinuation(it) }
+        if (token == null) {
+            html = request("https://www.youtube.com/live_chat?is_popout=1&v=$videoId")
+            data = YouTubeParser.embeddedJson(html, "ytInitialData")
+            token = data?.let { YouTubeParser.initialContinuation(it) }
+        }
+        if (data != null && YouTubeParser.isReplay(data)) {
+            throw FatalException("Live sudah selesai (hanya ada replay chat).")
+        }
+        if (token == null) {
+            throw FatalException("Live chat tidak ditemukan. Pastikan live sedang berjalan, chat aktif, dan tidak private.")
+        }
+
+        val client = JSONObject()
+            .put("clientName", "WEB")
+            .put("clientVersion", YouTubeParser.configValue(html, "INNERTUBE_CLIENT_VERSION") ?: "2.20250101.00.00")
+            .put("hl", "id")
+            .put("gl", "ID")
+        YouTubeParser.configValue(html, "VISITOR_DATA")?.let { client.put("visitorData", it) }
+        return Session(
+            token,
+            YouTubeParser.configValue(html, "INNERTUBE_API_KEY"), // kunci publik bawaan halaman web
+            JSONObject().put("client", client)
+        )
+    }
+
+    private fun poll(session: Session, deliver: Boolean) {
+        var url = "https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?prettyPrint=false"
+        session.apiKey?.let { url += "&key=$it" }
+        val body = JSONObject()
+            .put("context", session.context)
+            .put("continuation", session.continuation)
+        val batch = YouTubeParser.batch(JSONObject(request(url, body.toString())))
+        session.continuation = batch.continuation ?: throw IOException("Token live chat habis")
+
+        val fresh = JSONArray()
+        for (i in 0 until batch.messages.length()) {
+            val message = batch.messages.getJSONObject(i)
+            val id = message.optString("msgId")
+            if (seen.put(id, true) == null) fresh.put(message)
+        }
+        if (deliver && running && fresh.length() > 0) listener.onMessages(fresh)
+    }
+
+    private fun request(url: String, post: String? = null): String {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 10000
+            conn.readTimeout = 10000
+            conn.setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
+            )
+            conn.setRequestProperty("Accept-Language", "id-ID,id;q=0.9,en;q=0.8")
+            conn.setRequestProperty("Cookie", "SOCS=CAI; CONSENT=YES+1") // lewati halaman persetujuan cookie
+            if (post != null) {
+                conn.requestMethod = "POST"
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(post.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) throw IOException("HTTP $code")
+            return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun status(state: String, text: String) {
+        if (running) listener.onStatus(state, text)
+    }
+}
