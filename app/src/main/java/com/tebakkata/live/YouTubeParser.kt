@@ -118,6 +118,34 @@ object YouTubeParser {
 
     class Batch(val messages: JSONArray, val continuation: String?)
 
+    private fun paidGift(node: JSONObject, label: String): JSONObject =
+        JSONObject()
+            .put("msgId", "gift:" + node.optString("id"))
+            .put("id", node.optString("authorExternalChannelId"))
+            .put("name", text(node.optJSONObject("authorName")))
+            .put("avatar", thumbnail(node.optJSONObject("authorPhoto")))
+            .put("gift", label)
+
+    private fun giftOf(node: JSONObject): JSONObject? {
+        val name = node.optJSONObject("authorName")?.optString("content").orEmpty().trim()
+        if (name.isEmpty()) return null
+        val sources = node.optJSONObject("authorAvatar")?.optJSONObject("avatarViewModel")
+            ?.optJSONObject("image")?.optJSONArray("sources")
+        var avatar = ""
+        if (sources != null && sources.length() > 0) {
+            avatar = sources.optJSONObject(sources.length() - 1)?.optString("url").orEmpty()
+            if (avatar.startsWith("//")) avatar = "https:$avatar"
+        }
+        val label = node.optJSONObject("text")?.optString("content").orEmpty()
+            .replace(Regex("^(sent|mengirim)\\s+", RegexOption.IGNORE_CASE), "").trim()
+        return JSONObject()
+            .put("msgId", "gift:" + node.optString("id"))
+            .put("id", "")
+            .put("name", name)
+            .put("avatar", avatar)
+            .put("gift", label.ifEmpty { "Gift" })
+    }
+
     fun batch(response: JSONObject): Batch {
         val live = response.optJSONObject("continuationContents")
             ?.optJSONObject("liveChatContinuation")
@@ -128,6 +156,11 @@ object YouTubeParser {
             val item = actions.optJSONObject(i)
                 ?.optJSONObject("addChatItemAction")
                 ?.optJSONObject("item") ?: continue
+            // YouTube Gift (Kristal/Jewels): tidak menyertakan ID channel pengirim.
+            item.optJSONObject("giftMessageViewModel")?.let { gift -> giftOf(gift)?.let { messages.put(it) } }
+            item.optJSONObject("liveChatPaidStickerRenderer")?.let { messages.put(paidGift(it, "Super Sticker")) }
+            item.optJSONObject("liveChatPaidMessageRenderer")?.let { messages.put(paidGift(it, "Super Chat")) }
+
             val msg = item.optJSONObject("liveChatTextMessageRenderer")
                 ?: item.optJSONObject("liveChatPaidMessageRenderer")
                 ?: continue

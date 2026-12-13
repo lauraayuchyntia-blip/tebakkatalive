@@ -201,6 +201,8 @@
 
   function startGame(testMode) {
     sim = testMode;
+    giftSeen = false;
+    showGiftHint();
     if (sim) simBoard = new Core.Leaderboard({});
     game = new Core.Game(WORDS, currentBoard(), {
       recent: recent,
@@ -357,6 +359,10 @@
 
   var connecting = false;
   var lastLike = 0;
+  var giftSeen = false; // YouTube: fitur gift baru aktif setelah gift pertama masuk
+  function showGiftHint() {
+    $('hint').textContent = 'Ketik kata di chat! Jumlah huruf harus pas.' + (giftSeen ? ' 🎁 Gift aktif!' : '');
+  }
   function isOwner(m) {
     return m.id === host.id ||
       !!(m.uniqueId && host.uniqueId && m.uniqueId.toLowerCase() === host.uniqueId.toLowerCase());
@@ -364,6 +370,7 @@
 
   function gift(g) {
     if (isOwner(g)) return;
+    if (!giftSeen) { giftSeen = true; showGiftHint(); }
     var sender = { id: g.id, name: g.name, avatar: g.avatar, isHost: false };
     var hint = settings.gift === 'letter' ? game.reveal() : null;
     var label = '🎁 ' + g.name + ' (' + (g.gift || 'Gift') + ') ';
@@ -530,7 +537,8 @@
     $('sSound').textContent = 'Suara: ' + (settings.sound ? 'ON' : 'OFF');
     $('sRatio').textContent = 'Kunci rasio 9:16: ' + (settings.lockRatio ? 'ON' : 'OFF');
     $('sSim').textContent = 'Tombol tes 🧪: ' + (settings.showSim ? 'Tampil' : 'Sembunyi');
-    $('sGift').textContent = 'Gift TikTok: ' + (settings.gift === 'letter' ? 'buka 1 huruf' : '+20 poin');
+    $('sGift').textContent = 'Gift penonton: ' + (settings.gift === 'letter' ? 'buka 1 huruf' : '+20 poin') +
+      (settings.platform === 'yt' && !giftSeen ? ' (belum terdeteksi)' : '');
     $('sPage').hidden = !(native && !sim && settings.platform === 'tt');
     $('sReset').textContent = resetArmed ? 'Ketuk lagi untuk HAPUS SEMUA' : 'Reset Leaderboard';
   }

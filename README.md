@@ -31,7 +31,10 @@ Upload lewat browser HP kadang melewatkan folder `.github`. Kalau tab Actions ko
 - Kalau data protokol tidak terbaca, komentar dibaca dari tampilan halaman (gift/like tidak ikut).
 - TikTok sering mengubah halamannya. File yang relevan: `tiktok_hook.js`, `TikTokProto.kt`.
 
-## Arcade (TikTok)
+## Arcade (YouTube / TikTok)
+Pilih platform di menu. Gift terbaca di TikTok dan YouTube (termasuk Super Chat/Sticker).
+Like per orang hanya ada di TikTok; YouTube cuma punya total like.
+Di YouTube, teks dan status gift baru aktif setelah gift pertama masuk. Channel tanpa gift tidak menampilkan apa pun.
 Buka dari tombol **Game lain** di layar awal. Pengaturan: tahan judul game 1 detik.
 - **Balap Lagu**: `!req judul - artis`. Mulai 30 detik setelah ada 2 lagu (5 detik kalau penuh). Yang tidak
   kebagian slot ketik lagi di babak berikutnya. Jeda per orang bisa diatur 5 menit sampai 3 jam.

@@ -11,8 +11,8 @@ android {
         applicationId = "com.tebakkata.live"
         minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 6
+        versionName = "1.5"
     }
 
     // Keystore disimpan di repo supaya tanda tangan APK selalu sama.

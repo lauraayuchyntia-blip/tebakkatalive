@@ -154,6 +154,7 @@ class MainActivity : Activity() {
                     override fun onHost(host: JSONObject) = emit("onHost", host.toString())
                     override fun onMessages(messages: JSONArray) = emit("onChat", messages.toString())
                     override fun onStatus(state: String, text: String) = status(state, text)
+                    override fun onGift(gift: JSONObject) = emit("onGift", gift.toString())
                 }).also { it.start() }
             }
         }

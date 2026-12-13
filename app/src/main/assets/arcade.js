@@ -20,9 +20,11 @@
   var cfg = load('arcade', { user: '', cooldown: 10, capacity: 8, sound: true });
   var saved = load('settings', {});
   if (!cfg.user && saved.tiktok) cfg.user = saved.tiktok;
+  cfg.yt = cfg.yt || saved.url || '';
+  cfg.platform = cfg.platform || 'yt';
   var cooldowns = load('reqCooldown', {});
 
-  var game = null, test = false, connectedUser = '', state = 'idle', until = 0;
+  var game = null, test = false, connected = '', state = 'idle', until = 0;
   var world = null, camY = 0, stage = null, tug = null, players = new Map();
   var board = null, boards = {};
 
@@ -123,6 +125,7 @@
   }
 
   /* ---------- lagu ---------- */
+  var giftSeen = false; // YouTube: teks gift baru muncul setelah gift pertama masuk
   var requests = {}, requestSeq = 0, leaderBall = null, switchedAt = 0;
 
   function stopMusic() {
@@ -364,7 +367,7 @@
     } else {
       ctx.fillText('Ketik A atau B di chat', W / 2, 90);
       ctx.fillStyle = '#fff'; ctx.font = '700 12px system-ui';
-      ctx.fillText('Like & gift menambah tenaga timmu', W / 2, 114);
+      ctx.fillText(cfg.platform === 'tt' ? 'Like & gift menambah tenaga timmu' : giftSeen ? '🎁 Gift menambah tenaga timmu' : 'Komentar A / B menarik tali', W / 2, 114);
       if (until) ctx.fillText('⏱ ' + Math.max(0, Math.ceil((until - Date.now()) / 1000)) + ' dtk', W / 2, 136);
     }
   }
@@ -421,12 +424,14 @@
       if (test) return;
       lastStatus = [s.state, s.text];
       setStatus(s.state, s.text);
-      if (s.state === 'fatal') { connectedUser = ''; toast(s.text); }
+      if (s.state === 'fatal') { connected = ''; toast(s.text); }
     },
     onHost: function () {},
     onChat: function (list) { if (!test && game) list.forEach(onComment); },
     onGift: function (g) {
-      if (test || game !== 'tug' || state !== 'tug') return;
+      if (test) return;
+      giftSeen = true;
+      if (game !== 'tug' || state !== 'tug') return;
       tug.gift({ id: g.id, name: g.name, avatar: g.avatar }, g.count || 1);
       startTugClock();
       toast('🎁 ' + g.name + ' kirim ' + g.gift);
@@ -457,13 +462,18 @@
   /* ---------- menu ---------- */
   var TITLES = { song: '🎵 BALAP LAGU', play: '🔴 BALAP BOLA', tug: '🪢 TARIK TAMBANG' };
   function open(name) {
-    cfg.user = $('user').value.trim().replace(/^@/, '');
+    var yt = $('platform').value === 'yt';
+    var target = $('user').value.trim();
+    if (!yt) target = target.replace(/^@/, '');
+    cfg.platform = yt ? 'yt' : 'tt';
+    cfg[yt ? 'yt' : 'user'] = target;
     cfg.cooldown = Number($('cooldown').value);
     cfg.capacity = Number($('capacity').value);
     test = $('test').checked;
     save('arcade', cfg);
     if (!test) {
-      if (!/^[A-Za-z0-9._]{2,32}$/.test(cfg.user)) { $('menuMsg').textContent = 'Isi username TikTok dulu, atau centang Mode tes.'; return; }
+      if (yt && !/youtu\.?be|^[A-Za-z0-9_-]{11}$/.test(target)) { $('menuMsg').textContent = 'Tempel link YouTube Live dulu, atau centang Mode tes.'; return; }
+      if (!yt && !/^[A-Za-z0-9._]{2,32}$/.test(target)) { $('menuMsg').textContent = 'Isi username TikTok dulu, atau centang Mode tes.'; return; }
       if (!native) { $('menuMsg').textContent = 'Koneksi live hanya jalan di APK.'; return; }
     }
     document.activeElement.blur();
@@ -475,10 +485,11 @@
     $('title').textContent = TITLES[name];
     $('feed').textContent = '';
     if (test) setStatus('', 'MODE TES');
-    else if (connectedUser !== cfg.user) {
-      connectedUser = cfg.user;
+    else if (connected !== cfg.platform + ':' + target) {
+      connected = cfg.platform + ':' + target;
+      giftSeen = false;
       setStatus('connecting', 'Menghubungkan…');
-      native.connectTikTok(cfg.user);
+      if (yt) native.connect(target); else native.connectTikTok(target);
     } else setStatus(lastStatus[0], lastStatus[1]);
     newRound();
   }
@@ -513,7 +524,7 @@
   function labels() {
     $('sSound').textContent = 'Suara: ' + (cfg.sound ? 'ON' : 'OFF');
     $('sReset').textContent = armed ? 'Ketuk lagi untuk HAPUS' : 'Reset leaderboard game ini';
-    $('sPage').hidden = !native || test;
+    $('sPage').hidden = !native || test || cfg.platform !== 'tt';
   }
   $('title').addEventListener('pointerdown', function () {
     hold = setTimeout(function () { armed = false; labels(); $('settings').hidden = false; }, 1000);
@@ -532,7 +543,7 @@
     labels();
   };
   $('sSkip').onclick = function () { $('settings').hidden = true; skip(); };
-  function showPage() { if (native && !test) { $('settings').hidden = true; native.showTikTok(); } }
+  function showPage() { if (native && !test && cfg.platform === 'tt') { $('settings').hidden = true; native.showTikTok(); } }
   $('sPage').onclick = showPage;
   $('status').onclick = showPage;
   $('sReset').onclick = function () {
@@ -552,7 +563,15 @@
   };
   $('sClose').onclick = function () { $('settings').hidden = true; };
 
-  $('user').value = cfg.user;
+  function showPlatform() {
+    var yt = $('platform').value === 'yt';
+    $('user').placeholder = yt ? 'link YouTube Live' : 'username TikTok (tanpa @)';
+    $('user').value = yt ? cfg.yt : cfg.user;
+    $('menuMsg').textContent = '';
+  }
+  $('platform').onchange = showPlatform;
+  $('platform').value = cfg.platform;
+  showPlatform();
   $('cooldown').value = String(cfg.cooldown);
   $('capacity').value = String(cfg.capacity);
   resize();

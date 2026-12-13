@@ -22,6 +22,7 @@ class YouTubeChatClient(
         fun onHost(host: JSONObject)
         fun onMessages(messages: JSONArray)
         fun onStatus(state: String, text: String)
+        fun onGift(gift: JSONObject) {}
     }
 
     private class Session(
@@ -230,7 +231,7 @@ class YouTubeChatClient(
         val batch = YouTubeParser.batch(JSONObject(request(url, body.toString(), headers)))
         session.continuation = batch.continuation ?: throw IOException("Token live chat habis")
         val messages = fresh(batch)
-        if (deliver && running && messages.length() > 0) listener.onMessages(messages)
+        if (deliver) deliver(messages)
     }
 
     /** Cadangan: muat ulang halaman live chat dan ambil pesan terbaru yang tertanam di dalamnya. */
@@ -240,7 +241,7 @@ class YouTubeChatClient(
             throw IOException("Halaman live chat kosong")
         }
         val messages = fresh(pageBatch(data))
-        if (running && messages.length() > 0) listener.onMessages(messages)
+        deliver(messages)
     }
 
     private fun pageBatch(data: JSONObject): YouTubeParser.Batch {
@@ -248,6 +249,26 @@ class YouTubeChatClient(
         return YouTubeParser.batch(
             JSONObject().put("continuationContents", JSONObject().put("liveChatContinuation", renderer))
         )
+    }
+
+    private val authorIds = HashMap<String, String>() // nama -> ID channel, untuk pengirim gift
+
+    /** Pisahkan komentar dan gift. */
+    private fun deliver(messages: JSONArray) {
+        if (!running) return
+        val chats = JSONArray()
+        for (i in 0 until messages.length()) {
+            val message = messages.getJSONObject(i)
+            val name = message.optString("name").trim()
+            if (message.has("gift")) {
+                if (message.optString("id").isEmpty()) message.put("id", authorIds[name] ?: "yt:$name")
+                listener.onGift(message.put("count", 1))
+            } else {
+                authorIds[name] = message.optString("id")
+                chats.put(message)
+            }
+        }
+        if (chats.length() > 0) listener.onMessages(chats)
     }
 
     /** Buang pesan yang sudah pernah diproses. */
